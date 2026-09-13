@@ -1,6 +1,10 @@
 # 🛡️ AI-Based Security Incident Response System
 
 An AI/ML-assisted cybersecurity application that analyzes security-log activity, detects and classifies potential threats, predicts incident severity, and provides response recommendations.
+## 🚀 Live Demo
+
+**Live Application:**  
+https://ai-based-security-incident-response-system.streamlit.app/
 
 > **Important:** This project is an educational/portfolio system. It provides recommendations and does not automatically execute security actions on real systems.
 
