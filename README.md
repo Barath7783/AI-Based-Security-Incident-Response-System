@@ -175,11 +175,3 @@ Then open:
 ```text
 http://localhost:8501
 ```
-
-## How to explain this project in an interview
-
-> I developed an AI-Based Security Incident Response System that analyzes security logs using machine learning. It detects and classifies potential cyber threats, predicts their severity, creates incidents, generates an AI-assisted explanation, and provides recommended response actions through a Streamlit dashboard. The system is designed to reduce the manual effort required to review large numbers of security alerts.
-
-## Resume bullet
-
-**AI-Based Security Incident Response System** — Built an AI/ML cybersecurity application using Python, Scikit-learn and Streamlit to analyze security logs, classify threats, predict incident severity, generate incident reports and provide response recommendations through an interactive dashboard.
