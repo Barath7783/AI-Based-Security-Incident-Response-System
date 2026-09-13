@@ -1,0 +1,26 @@
+{
+  "Brute Force": {
+    "signals": ["repeated failed logins", "SSH/RDP authentication failures"],
+    "severity": "High"
+  },
+  "DDoS": {
+    "signals": ["abnormally high request count", "traffic spike"],
+    "severity": "Critical"
+  },
+  "Malware": {
+    "signals": ["suspicious endpoint traffic", "known suspicious behavior"],
+    "severity": "High"
+  },
+  "Phishing": {
+    "signals": ["suspicious URL", "email-related indicators"],
+    "severity": "Medium"
+  },
+  "Port Scan": {
+    "signals": ["repeated probing", "unusual port activity"],
+    "severity": "Medium"
+  },
+  "Unauthorized Access": {
+    "signals": ["unusual authenticated access", "suspicious remote access"],
+    "severity": "High"
+  }
+}

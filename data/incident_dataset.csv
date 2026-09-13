@@ -1,0 +1,22 @@
+failed_logins,request_count,suspicious_score,port,threat_type,severity,log_text
+2,20,0.10,443,Normal,Low,normal web activity
+1,30,0.15,80,Normal,Low,normal request activity
+3,50,0.20,443,Normal,Low,normal HTTPS traffic
+12,100,0.70,22,Brute Force,High,repeated SSH login failures
+25,120,0.90,22,Brute Force,Critical,many SSH authentication failures
+18,80,0.75,3389,Brute Force,High,repeated remote login failures
+2,700,0.85,80,DDoS,Critical,very high web request volume
+4,500,0.80,443,DDoS,High,high HTTPS request volume
+1,900,0.95,80,DDoS,Critical,abnormally high HTTP request volume
+0,80,0.90,445,Malware,High,suspicious endpoint network behavior
+2,100,0.85,445,Malware,Critical,suspicious malware communication
+1,70,0.75,8080,Malware,High,suspicious process traffic
+1,60,0.70,25,Phishing,Medium,suspicious email-related activity
+2,90,0.80,443,Phishing,High,suspicious URL activity
+1,75,0.72,443,Phishing,Medium,suspicious link activity
+0,40,0.65,23,Port Scan,Medium,probing activity on legacy port
+1,100,0.75,21,Port Scan,Medium,FTP probing activity
+2,130,0.85,23,Port Scan,High,repeated port probing
+5,70,0.75,443,Unauthorized Access,High,unusual authenticated access
+4,90,0.82,3389,Unauthorized Access,Critical,suspicious remote access
+6,100,0.78,22,Unauthorized Access,High,unusual SSH access
