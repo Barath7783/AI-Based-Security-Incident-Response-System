@@ -5,3 +5,18 @@ __pycache__/
 .env
 .streamlit/secrets.toml
 .vscode/
+# Additional exclusions
+venv/
+env/
+*.sqlite
+*.sqlite3
+*.pyo
+.pytest_cache/
+.coverage
+*.log
+.DS_Store
+Thumbs.db
+
+# Generated ML models
+models/*.pkl
+!models/.gitkeep
