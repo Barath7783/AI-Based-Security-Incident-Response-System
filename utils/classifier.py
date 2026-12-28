@@ -1,22 +1,22 @@
-import streamlit as st
 import joblib
 import pandas as pd
+import streamlit as st
 
+from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.compose import ColumnTransformer
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import accuracy_score
 from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
-from config import MODEL_DIR, DATA_DIR
+from config import DATA_DIR, MODEL_DIR
 
 
-# ==================================================
+# ============================================================
 # FILE PATHS
-# ==================================================
+# ============================================================
 
 THREAT_MODEL = MODEL_DIR / "threat_classifier.pkl"
 SEVERITY_MODEL = MODEL_DIR / "severity_model.pkl"
@@ -25,176 +25,208 @@ VECTORIZER = MODEL_DIR / "vectorizer.pkl"
 DATASET = DATA_DIR / "incident_dataset.csv"
 
 
-# ==================================================
-# FEATURES
-# ==================================================
+# ============================================================
+# INPUT FEATURES
+# ============================================================
 
 NUMERIC_FEATURES = [
     "failed_logins",
     "request_count",
     "suspicious_score",
-    "port"
+    "port",
 ]
 
 TEXT_FEATURE = "log_text"
 
-REQUIRED_COLUMNS = (
-    NUMERIC_FEATURES
-    + [
-        TEXT_FEATURE,
-        "threat_type",
-        "severity"
-    ]
-)
+INPUT_FEATURES = NUMERIC_FEATURES + [TEXT_FEATURE]
+
+TARGET_COLUMNS = [
+    "threat_type",
+    "severity",
+]
+
+REQUIRED_COLUMNS = INPUT_FEATURES + TARGET_COLUMNS
 
 
-# ==================================================
+# ============================================================
 # LOAD DATASET
-# ==================================================
+# ============================================================
 
 def _load_dataset():
 
     if not DATASET.exists():
+
         raise FileNotFoundError(
             f"Dataset not found: {DATASET}"
         )
 
     df = pd.read_csv(DATASET)
 
-    missing = [
-        col for col in REQUIRED_COLUMNS
-        if col not in df.columns
+    df.columns = df.columns.str.strip()
+
+    missing_columns = [
+        column
+        for column in REQUIRED_COLUMNS
+        if column not in df.columns
     ]
 
-    if missing:
+    if missing_columns:
+
         raise ValueError(
-            f"Missing dataset columns: {missing}"
+            f"Missing dataset columns: {missing_columns}\n"
+            f"Available columns: {list(df.columns)}"
         )
 
-    df = df.dropna(
-        subset=["threat_type", "severity"]
-    ).copy()
+    df = df.dropna(subset=TARGET_COLUMNS).copy()
 
-    if df.empty:
-        raise ValueError("Dataset is empty.")
+    for feature in NUMERIC_FEATURES:
 
-    for col in NUMERIC_FEATURES:
-        df[col] = pd.to_numeric(
-            df[col],
-            errors="coerce"
+        df[feature] = pd.to_numeric(
+            df[feature],
+            errors="coerce",
         )
+
+        if df[feature].isna().all():
+
+            raise ValueError(
+                f"No valid numeric values in {feature}"
+            )
 
     df[TEXT_FEATURE] = (
         df[TEXT_FEATURE]
         .fillna("")
         .astype(str)
+        .str.strip()
     )
+
+    for target in TARGET_COLUMNS:
+
+        df[target] = (
+            df[target]
+            .astype(str)
+            .str.strip()
+        )
+
+    df = df[
+        (df["threat_type"] != "")
+        & (df["severity"] != "")
+    ].copy()
+
+    if df.empty:
+
+        raise ValueError(
+            "Dataset contains no valid labelled records."
+        )
+
+    if df[TEXT_FEATURE].eq("").all():
+
+        raise ValueError(
+            "Dataset contains no security log text."
+        )
 
     return df
 
 
-# ==================================================
-# BUILD ML PIPELINE
-# ==================================================
+# ============================================================
+# BUILD MACHINE LEARNING PIPELINE
+# ============================================================
 
 def _build_pipeline():
 
+    # Numeric feature preprocessing
     numeric_pipeline = Pipeline([
         (
             "imputer",
-            SimpleImputer(strategy="median")
+            SimpleImputer(strategy="median"),
         ),
         (
             "scaler",
-            StandardScaler()
-        )
+            StandardScaler(),
+        ),
     ])
 
+    # Security log text preprocessing
     text_pipeline = Pipeline([
         (
             "vectorizer",
             TfidfVectorizer(
                 max_features=500,
-                ngram_range=(1, 2)
-            )
-        )
+                ngram_range=(1, 2),
+                token_pattern=r"(?u)\b\w+\b",
+            ),
+        ),
     ])
 
+    # Combine numeric and text features
     preprocessing = ColumnTransformer([
         (
             "numeric",
             numeric_pipeline,
-            NUMERIC_FEATURES
+            NUMERIC_FEATURES,
         ),
         (
             "text",
             text_pipeline,
-            TEXT_FEATURE
-        )
+            TEXT_FEATURE,
+        ),
     ])
 
+    # Machine learning classifier
     classifier = RandomForestClassifier(
-        n_estimators=150,
+        n_estimators=100,
         random_state=42,
         class_weight="balanced",
-        n_jobs=-1
+        n_jobs=1,
     )
 
+    # Complete preprocessing and prediction pipeline
     return Pipeline([
         ("preprocessing", preprocessing),
-        ("classifier", classifier)
+        ("classifier", classifier),
     ])
 
 
-# ==================================================
-# TRAIN MODELS
-# ==================================================
+# ============================================================
+# TRAIN AND SAVE MODELS
+# ============================================================
 
 def _train_models():
 
     df = _load_dataset()
 
-    X = df[NUMERIC_FEATURES + [TEXT_FEATURE]]
+    X = df[INPUT_FEATURES]
 
-    y_threat = df["threat_type"].astype(str)
-    y_severity = df["severity"].astype(str)
+    y_threat = df["threat_type"]
+
+    y_severity = df["severity"]
 
     if y_threat.nunique() < 2:
+
         raise ValueError(
-            "Threat dataset needs at least 2 classes."
+            "Threat dataset must contain at least "
+            "two different threat classes."
         )
 
     if y_severity.nunique() < 2:
+
         raise ValueError(
-            "Severity dataset needs at least 2 classes."
+            "Severity dataset must contain at least "
+            "two different severity classes."
         )
 
-    # Train threat classifier
+    print("Training threat classification model...")
+
     threat_model = _build_pipeline()
+
     threat_model.fit(X, y_threat)
 
-    # Train severity classifier
+    print("Training severity prediction model...")
+
     severity_model = _build_pipeline()
+
     severity_model.fit(X, y_severity)
 
-    MODEL_DIR.mkdir(
-        parents=True,
-        exist_ok=True
-    )
-
-    # Save threat model
-    joblib.dump(
-        threat_model,
-        THREAT_MODEL
-    )
-
-    # Save severity model
-    joblib.dump(
-        severity_model,
-        SEVERITY_MODEL
-    )
-
-    # Save fitted TF-IDF vectorizer
+    # Extract fitted TF-IDF vectorizer
     vectorizer = (
         threat_model
         .named_steps["preprocessing"]
@@ -202,76 +234,216 @@ def _train_models():
         .named_steps["vectorizer"]
     )
 
-    joblib.dump(
-        vectorizer,
-        VECTORIZER
+    # Ensure model directory exists
+    MODEL_DIR.mkdir(
+        parents=True,
+        exist_ok=True,
     )
 
-    print("Models trained and saved successfully.")
+    # Save trained models
+    joblib.dump(
+        threat_model,
+        THREAT_MODEL,
+    )
+
+    joblib.dump(
+        severity_model,
+        SEVERITY_MODEL,
+    )
+
+    joblib.dump(
+        vectorizer,
+        VECTORIZER,
+    )
+
+    # Remove old cached models
+    _cached_load_model.clear()
+
+    print("Threat model trained successfully.")
+
+    print("Severity model trained successfully.")
+
+    print("TF-IDF vectorizer saved successfully.")
 
     return True
 
 
-# ==================================================
-# CHECK MODEL FILES
-# ==================================================
+# ============================================================
+# CHECK MODEL COMPATIBILITY
+# ============================================================
+
+def _is_compatible(model):
+
+    # Old standalone Random Forest models
+    # are not compatible with the new pipeline.
+
+    if not isinstance(model, Pipeline):
+
+        return False
+
+    if "preprocessing" not in model.named_steps:
+
+        return False
+
+    if "classifier" not in model.named_steps:
+
+        return False
+
+    if not hasattr(model, "feature_names_in_"):
+
+        return False
+
+    trained_features = list(
+        model.feature_names_in_
+    )
+
+    return trained_features == INPUT_FEATURES
+
+
+# ============================================================
+# CACHED MODEL LOADING
+# ============================================================
+
+@st.cache_resource(
+    show_spinner=False,
+    max_entries=4,
+)
+def _cached_load_model(path, modified_time):
+
+    # The modified time changes when a model
+    # file is replaced, allowing cache refresh.
+
+    return joblib.load(path)
+
+
+# ============================================================
+# AUTOMATIC MODEL INITIALIZATION
+# ============================================================
 
 def _ensure_models():
 
-    files = [
+    model_files = [
         THREAT_MODEL,
         SEVERITY_MODEL,
-        VECTORIZER
+        VECTORIZER,
     ]
 
-    if not all(path.exists() for path in files):
+    # Train models if files are missing
+    if not all(
+        path.exists()
+        for path in model_files
+    ):
 
-        print("Training missing ML models...")
+        print("Missing model files detected.")
+
+        print("Training new ML models...")
+
+        _train_models()
+
+        return
+
+    try:
+
+        threat_model = _cached_load_model(
+            THREAT_MODEL,
+            THREAT_MODEL.stat().st_mtime_ns,
+        )
+
+        severity_model = _cached_load_model(
+            SEVERITY_MODEL,
+            SEVERITY_MODEL.stat().st_mtime_ns,
+        )
+
+        # Check that vectorizer can be loaded
+        joblib.load(VECTORIZER)
+
+        compatible = (
+            _is_compatible(threat_model)
+            and _is_compatible(severity_model)
+        )
+
+    except Exception as error:
+
+        print(
+            f"Model compatibility error: {error}"
+        )
+
+        compatible = False
+
+    # Retrain old or incompatible models
+    if not compatible:
+
+        print(
+            "Old or incompatible models detected."
+        )
+
+        print(
+            "Retraining numeric and text ML models..."
+        )
 
         _train_models()
 
 
-# ==================================================
-# LOAD MODEL
-# ==================================================
+# ============================================================
+# LOAD TRAINED MODEL
+# ============================================================
 
 def _load_model(path):
 
     _ensure_models()
 
-    return joblib.load(path)
+    return _cached_load_model(
+        path,
+        path.stat().st_mtime_ns,
+    )
 
 
-# ==================================================
-# PREPARE INPUT
-# ==================================================
+# ============================================================
+# PREPARE SECURITY LOG INPUT
+# ============================================================
 
 def _prepare_input(log: dict):
 
     data = {}
 
+    # Prepare numeric input features
     for feature in NUMERIC_FEATURES:
 
+        value = log.get(feature, 0)
+
+        if value is None:
+
+            value = 0
+
         try:
-            data[feature] = float(
-                log.get(feature, 0)
-            )
 
-        except (TypeError, ValueError):
+            data[feature] = float(value)
+
+        except (ValueError, TypeError):
+
             raise ValueError(
-                f"Invalid numeric feature: {feature}"
+                f"Invalid numeric value for "
+                f"{feature}: {value}"
             )
 
-    data[TEXT_FEATURE] = str(
-        log.get("log_text", "")
+    # Prepare security log text
+    log_text = log.get(TEXT_FEATURE, "")
+
+    if log_text is None:
+
+        log_text = ""
+
+    data[TEXT_FEATURE] = str(log_text)
+
+    return pd.DataFrame(
+        [data],
+        columns=INPUT_FEATURES,
     )
 
-    return pd.DataFrame([data])
 
-
-# ==================================================
-# THREAT PREDICTION
-# ==================================================
+# ============================================================
+# THREAT CLASSIFICATION
+# ============================================================
 
 def predict_threat(log: dict):
 
@@ -279,18 +451,22 @@ def predict_threat(log: dict):
 
     X = _prepare_input(log)
 
+    # Predict threat type
     prediction = model.predict(X)[0]
 
+    # Calculate model confidence
     probabilities = model.predict_proba(X)[0]
 
-    confidence = float(max(probabilities))
+    confidence = float(
+        max(probabilities)
+    )
 
     return str(prediction), confidence
 
 
-# ==================================================
+# ============================================================
 # SEVERITY PREDICTION
-# ==================================================
+# ============================================================
 
 def predict_severity(log: dict):
 
@@ -303,58 +479,83 @@ def predict_severity(log: dict):
     return str(prediction)
 
 
-# ==================================================
+# ============================================================
 # MODEL EVALUATION
-# ==================================================
+# ============================================================
 
+@st.cache_data(show_spinner=False)
 def evaluate_models():
 
     df = _load_dataset()
 
-    X = df[NUMERIC_FEATURES + [TEXT_FEATURE]]
+    X = df[INPUT_FEATURES]
 
     results = {}
 
-    for name, target in [
+    targets = [
         ("Threat", "threat_type"),
-        ("Severity", "severity")
-    ]:
+        ("Severity", "severity"),
+    ]
 
-        y = df[target].astype(str)
+    for name, target in targets:
 
-        if y.nunique() < 2:
+        y = df[target]
+
+        if len(df) < 10 or y.nunique() < 2:
+
             results[name] = None
+
             continue
 
-        counts = y.value_counts()
+        test_count = max(
+            y.nunique(),
+            int(len(df) * 0.20),
+        )
+
+        if (
+            len(df) - test_count
+            < y.nunique()
+        ):
+
+            results[name] = None
+
+            continue
+
+        class_counts = y.value_counts()
 
         stratify = (
-            y if counts.min() >= 2 else None
+            y
+            if class_counts.min() >= 2
+            else None
         )
 
         X_train, X_test, y_train, y_test = (
             train_test_split(
                 X,
                 y,
-                test_size=0.2,
+                test_size=test_count,
                 random_state=42,
-                stratify=stratify
+                stratify=stratify,
             )
         )
 
+        # Train an independent evaluation model
         model = _build_pipeline()
 
         model.fit(X_train, y_train)
 
         predictions = model.predict(X_test)
 
-        results[name] = float(
-            accuracy_score(y_test, predictions)
+        accuracy = accuracy_score(
+            y_test,
+            predictions,
         )
+
+        results[name] = float(accuracy)
 
     return results
 
 
-# ==================================================
+# ============================================================
 # END OF CLASSIFIER
-# ==================================================
+# ============================================================
